@@ -1,0 +1,9 @@
+{
+  "name": "hood-niggaz-3",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hood Niggaz 3 party game server",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
