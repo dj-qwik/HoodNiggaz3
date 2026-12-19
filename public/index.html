@@ -1352,12 +1352,52 @@ const THEME = { name: 'Hood Niggaz 3', file: 'Hn_menu_song.mp3' };
 const OUTRO = { name: 'Hood Niggaz 3 victory', file: 'Hn3_victory_dance.mp3' };   // kicks in when the finger comes out the window
 const TRACKS = [].map(([name, f]) => ({ name, file: f + '.mp3' }));
 const MUSIC_VOL = 0.55;
+// The menu song loops through WebAudio rather than <audio loop>, which leaves a little gap every time
+// round. The loop runs exactly 80 beats (20 bars at 93.1 bpm) and the join is crossfaded over 80 ms
+// with the song's own tail, so the beat carries straight on.
+const THEME_LOOP_AT = [0.0388, 51.594];
+const themeLoop = { buf: null, src: null, gain: null, asked: false };
+const themeLooping = () => !!(themeLoop.src && music.track === THEME);
+function loadThemeLoop() {
+  if (themeLoop.asked || !AC || !THEME) return; themeLoop.asked = true;
+  THEME.loopStart = THEME_LOOP_AT[0];
+  fetch('music/' + THEME.file).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => new Promise((ok, no) => AC.decodeAudioData(b, ok, no))).then(buf => {
+    const sr = buf.sampleRate, S = Math.round(THEME_LOOP_AT[0] * sr), L = Math.min(buf.length - 1, Math.round(THEME_LOOP_AT[1] * sr)), n = Math.round(0.08 * sr);
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < n && L + i < d.length; i++) { const a = i / n * Math.PI / 2; d[S + i] = d[S + i] * Math.sin(a) + d[L + i] * Math.cos(a); }
+    }
+    themeLoop.buf = buf; themeLoop.end = L / sr;
+    themeLoop.gain = AC.createGain(); themeLoop.gain.gain.value = 0; themeLoop.gain.connect(AC.destination);
+    // already playing the plain version: hand over at the same spot in the song
+    if (music.track === THEME) {
+      const el = music.els[music.cur], at = el && !el.paused ? el.currentTime : 0;
+      startThemeLoop(at > THEME_LOOP_AT[0] && at < themeLoop.end ? at : THEME_LOOP_AT[0], !el.paused);
+      if (el) { el.volume = 0; el.pause(); }
+    }
+  }).catch(() => {});
+}
+function startThemeLoop(at, instant) {
+  if (!themeLoop.buf || !AC) return;
+  if (themeLoop.src) { try { themeLoop.src.stop(); } catch (e) {} }
+  const s = AC.createBufferSource(); s.buffer = themeLoop.buf; s.loop = true;
+  s.loopStart = THEME_LOOP_AT[0]; s.loopEnd = themeLoop.end; s.connect(themeLoop.gain); s.start(0, at || 0);
+  themeLoop.src = s;
+  if (instant && !music.muted) themeLoop.gain.gain.value = MUSIC_VOL;
+}
+function themeLoopTick(k) {
+  if (!themeLoop.gain) return;
+  const g = themeLoop.gain.gain, want = themeLooping() && !music.muted && !music.hush ? MUSIC_VOL : 0;
+  g.value = Math.max(0, g.value + (want - g.value) * k);
+  if (music.track !== THEME && themeLoop.src && g.value < 0.01) { try { themeLoop.src.stop(); } catch (e) {} themeLoop.src = null; g.value = 0; }
+}
 const music = { els: [new Audio(), new Audio()], cur: 0, track: null, unlocked: false, muted: false, queue: [], announce: false, hush: false };
 try { music.muted = localStorage.getItem('hoodniggaz3.musicMuted') === '1'; } catch (e) {}
 music.els.forEach(el => { el.preload = 'auto'; el.volume = 0; el.addEventListener('ended', () => { if (el === music.els[music.cur] && music.track && music.track !== THEME) nextMatchTrack(); }); });
 function startTrack(t, loop) {
   if (!t || music.track === t) return;
   music.track = t; music.hush = false;
+  if (t === THEME && themeLoop.buf) { startThemeLoop(THEME.loopStart); return; }
   const next = music.els[1 - music.cur];
   next.src = 'music/' + t.file; next.loop = loop; next.currentTime = 0; next.volume = 0;
   music.cur = 1 - music.cur;
@@ -1366,7 +1406,7 @@ function startTrack(t, loop) {
 }
 function nextMatchTrack() {
   music.hush = false;
-  if (!TRACKS.length) { startTrack(THEME, true); return; }   // no match tracks yet: the theme keeps going
+  if (!TRACKS.length) { music.track = null; music.hush = true; return; }   // no match songs: the menu song stops and the round is quiet
   if (!music.queue.length) {
     music.queue = TRACKS.slice();
     for (let i = music.queue.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [music.queue[i], music.queue[j]] = [music.queue[j], music.queue[i]]; }
@@ -1379,10 +1419,11 @@ function playTheme() { music.hush = false; if (!THEME) return; music.announce = 
 function musicTick(dt) {
   const k = 1 - Math.exp(-2.5 * dt);
   music.els.forEach((el, i) => {
-    const want = i === music.cur && !music.muted && !music.hush ? MUSIC_VOL : 0;
+    const want = i === music.cur && !music.muted && !music.hush && !themeLooping() ? MUSIC_VOL : 0;
     el.volume = Math.max(0, Math.min(1, el.volume + (want - el.volume) * k));
-    if (i !== music.cur && el.volume < 0.01 && !el.paused) el.pause();
+    if ((i !== music.cur || themeLooping()) && el.volume < 0.01 && !el.paused) el.pause();
   });
+  themeLoopTick(k);
 }
 function unlockMusic() {
   if (music.unlocked) return;
@@ -1399,6 +1440,7 @@ function initAudio() {
   unlockMusic();
   if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
   try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.5; master.connect(AC.destination); } catch (e) { AC = null; }
+  loadThemeLoop();
 }
 function tone(f, d, type = 'sine', v = 0.08, f2) {
   if (!AC || AC.state !== 'running') return;
