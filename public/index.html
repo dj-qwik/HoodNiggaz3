@@ -1930,7 +1930,7 @@ function updateTracers(dt) {
         impact(T.pos.x + T.dir.x * ht, T.pos.y + T.dir.y * ht, T.pos.z + T.dir.z * ht, '#ff3b3b', false);
         if (simulatesHere(hit)) takeHit(hit, T.dir.x, T.dir.z, T.owner);
         else if (T.rec) T.rec[7] = hit.i;
-        if (T.owner && !T.owner.remote) { const v = viewOf(T.owner); if (v && v.cross) { v.cross.classList.remove('hit'); void v.cross.offsetWidth; v.cross.classList.add('hit'); } }
+        if (T.owner && !T.owner.remote && isHuman(T.owner)) { const v = viewOf(T.owner); if (v && v.cross && aimOwner(v) === T.owner) { v.cross.classList.remove('hit'); void v.cross.offsetWidth; v.cross.classList.add('hit'); } }
         continue;
       }
     }
@@ -1982,7 +1982,7 @@ function updateCrosses() {
     if (v) v.cross = el;
     if (!owner) { el.hidden = true; return; }
     el.hidden = false; el.style.setProperty('--c', owner.def.css);
-    el.style.transform = `translate(${v.rect.x + v.rect.w / 2}px, ${v.rect.y + v.rect.h / 2}px)`;
+    el.style.left = (v.rect.x + v.rect.w / 2) + 'px'; el.style.top = (v.rect.y + v.rect.h / 2) + 'px';
   });
 }
 /* ----- bots ----- */
