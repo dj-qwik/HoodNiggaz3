@@ -239,7 +239,11 @@ body.touchmode .joinhint{display:none;}
 .tb.dive{right:104px;bottom:6px;width:70px;height:70px;font-size:17px;background:#ff8fbf;}
 .tb.grab{right:22px;bottom:110px;width:70px;height:70px;font-size:17px;background:#9fd3ff;}
 .tb.fire{right:112px;bottom:90px;width:74px;height:74px;font-size:16px;background:#ff5a3c;color:#fff;-webkit-text-stroke:0;}
-.tb.duck{right:184px;bottom:12px;width:70px;height:70px;font-size:17px;background:#8be6c0;}
+.tb.duck{right:184px;bottom:12px;width:70px;height:70px;font-size:15px;line-height:1;background:#e9e4f2;}
+.tb.duck.ready{background:#ffd23f;animation:pop .8s ease infinite;}
+.tb.duck.wait{opacity:.55;}
+#smokeBar{position:absolute;top:max(64px,calc(env(safe-area-inset-top,0px) + 64px));left:50%;transform:translateX(-50%);background:var(--paper);border:3px solid var(--ink);border-radius:999px;box-shadow:0 4px 0 var(--ink);padding:4px 14px;font-family:var(--display);font-size:16px;color:var(--ink);white-space:nowrap;}
+#smokeBar.ready{background:var(--sun);}
 .tb.on{transform:translateY(4px) scale(.95);box-shadow:0 1px 0 var(--ink);}
 .tpause{position:absolute;pointer-events:auto;left:max(16px,env(safe-area-inset-left,0px));top:max(72px,calc(env(safe-area-inset-top,0px) + 66px));
   width:44px;height:44px;border:3px solid var(--ink);border-radius:14px;background:var(--paper);box-shadow:0 4px 0 var(--ink);display:grid;place-items:center;padding:0;}
@@ -367,8 +371,8 @@ body.touchmode #big span{font-size:clamp(64px,22vw,150px);}
       <details class="howto">
         <summary>Controls</summary>
         <div class="controls">
-          <div class="ctl"><strong>Controller</strong><kbd class="k">A</kbd> ready / jump <kbd class="k">X</kbd> dive <kbd class="k">Y</kbd> duck <kbd class="k">B</kbd> grab <kbd class="k">RT</kbd> shoot <kbd class="k">LT</kbd> aim <kbd class="k">RB</kbd>/<kbd class="k">LB</kbd> zoom in / out <kbd class="k">Right stick</kbd> look <kbd class="k">Start</kbd> pause</div>
-          <div class="ctl"><strong>Keyboard</strong><kbd class="k">WASD</kbd> or <kbd class="k">Arrows</kbd> move <kbd class="k">Space</kbd> jump <kbd class="k">Shift</kbd> dive <kbd class="k">C</kbd> duck <kbd class="k">E</kbd> grab <kbd class="k">Q</kbd> shoot</div>
+          <div class="ctl"><strong>Controller</strong><kbd class="k">A</kbd> ready / jump <kbd class="k">X</kbd> dive <kbd class="k">Y</kbd> smoke it <kbd class="k">B</kbd> grab <kbd class="k">RT</kbd> shoot <kbd class="k">LT</kbd> aim <kbd class="k">RB</kbd>/<kbd class="k">LB</kbd> zoom in / out <kbd class="k">Right stick</kbd> look <kbd class="k">Start</kbd> pause</div>
+          <div class="ctl"><strong>Keyboard</strong><kbd class="k">WASD</kbd> or <kbd class="k">Arrows</kbd> move <kbd class="k">Space</kbd> jump <kbd class="k">Shift</kbd> dive <kbd class="k">C</kbd> smoke it <kbd class="k">E</kbd> grab <kbd class="k">Q</kbd> shoot</div>
           <div class="ctl"><strong>Lobby</strong><kbd class="k">Enter</kbd> / <kbd class="k">A</kbd> ready <kbd class="k">K</kbd> / <kbd class="k">Y</kbd> vote to skip the countdown</div>
           <div class="ctl"><strong>Anywhere</strong><kbd class="k">F</kbd> fullscreen <kbd class="k">M</kbd> music</div>
           <div class="ctl"><strong>Mouse</strong>Click the game to lock the mouse, move to aim, click to shoot, Esc to let go, scroll to zoom</div>
@@ -382,6 +386,7 @@ body.touchmode #big span{font-size:clamp(64px,22vw,150px);}
     <div class="banner"><span>Hold the pipe!</span></div>
     <div class="outbox"><small>YOUR TIME</small><b id="outCount">0s</b></div>
     <div id="timer">2:00</div>
+  <div id="smokeBar" hidden></div>
     <div id="spect" hidden></div>
     <div id="chips"></div>
   </div>
@@ -421,7 +426,7 @@ body.touchmode #big span{font-size:clamp(64px,22vw,150px);}
       <button class="tb dive" id="tDive" type="button" aria-label="Dive">Dive</button>
       <button class="tb jump" id="tJump" type="button" aria-label="Jump">Jump</button>
       <button class="tb fire" id="tFire" type="button" aria-label="Shoot">Shoot</button>
-      <button class="tb duck" id="tDuck" type="button" aria-label="Duck">Duck</button>
+      <button class="tb duck" id="tDuck" type="button" aria-label="Smoke it">Smoke<br>it</button>
     </div>
     <button class="tpause" id="tPause" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
     <p class="thint" id="tHint">Left thumb moves · grab a glowing pipe · touch anyone smoking to rob them</p>
@@ -1735,10 +1740,14 @@ function stepPlayer(p, inp, dt) {
     if (!inp.grab || p.grabT > 2.2 || !q.alive || d > 1.8 || p.diving || Math.abs(p.pos.y - q.pos.y) > 1 || q.warpT > 0) releaseGrab(p);
   }
 
-  p.ducking = !!(inp.duck && p.grounded && !p.diving && !stunned && !jumpEdge && !diveEdge);
+  // "smoke it" (the old duck button): with a pipe and off cooldown, a big hit and a short burst of speed
+  const smokeEdge = inp.duck && !p.prevSmoke; p.prevSmoke = inp.duck;
+  p.boostT = Math.max(0, (p.boostT || 0) - dt); p.smokeCd = Math.max(0, (p.smokeCd || 0) - dt);
+  if (smokeEdge && !stunned && state === 'play' && pipeOf(p) >= 0 && p.smokeCd <= 0) { p.boostT = SMOKE_BOOST; p.smokeCd = SMOKE_CD; smokeHit(p); }
+  p.ducking = false;
   let speed = RUN;
   if (pipeOf(p) >= 0) speed *= HOLDER_SPEED;   // a pipe makes you just a touch quicker
-  if (p.ducking) speed *= 0.3;
+  if (p.boostT > 0) speed *= SMOKE_SPEED;
   if (p.grab) speed *= 0.5;
   if (p.grabbedBy) speed *= 0.35;
 
@@ -2136,6 +2145,7 @@ function botInput(p) {
       if (b.stuckN > 2 && b.pi < b.path.length - 1) b.pi++;
     }
   } else { b.stuckT = Math.max(0, b.stuckT - 1 / 60); if (sp > 3) b.stuckN = 0; }
+  if (pipeOf(p) >= 0 && !(p.smokeCd > 0) && players.some(q => q !== p && pipeOf(q) < 0 && Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z) < 4.5)) inp.duck = !p.prevSmoke;
   return inp;
 }
 /* ================= victory dance ================= */
@@ -2299,15 +2309,15 @@ const PIPES = [];   // { holder: player index or -1, pos (where it sits when nob
 const PYREX = () => new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.03, transparent: true, opacity: 0.55, clearcoat: 1, depthWrite: false });
 // a glass pipe: a long clear stem with a streak of residue, a round bulb with a little hole on top,
 // and a glowing ember inside the bulb
-function makePipeModel(scale) {
-  const g = new THREE.Group(), glass = PYREX();
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.0, 16, 1, true), glass); stem.position.y = 0; stem.renderOrder = 2; g.add(stem);
-  const res = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.8, 10), new THREE.MeshStandardMaterial({ color: 0x8a5e34, roughness: 0.5, transparent: true, opacity: 0.85 })); res.position.y = 0.02; g.add(res);
+function makePipeModel(scale, stemLen = 1.0) {
+  const g = new THREE.Group(), glass = PYREX(), h = stemLen / 2;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, stemLen, 16, 1, true), glass); stem.renderOrder = 2; g.add(stem);
+  const res = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, stemLen * 0.8, 10), new THREE.MeshStandardMaterial({ color: 0x8a5e34, roughness: 0.5, transparent: true, opacity: 0.85 })); res.position.y = 0.02; g.add(res);
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 24, 18), new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.03, transparent: true, opacity: 0.55, clearcoat: 1, depthWrite: false, emissive: 0xff6a1a, emissiveIntensity: 0.25 }));
-  bulb.position.y = 0.6; bulb.renderOrder = 2; g.add(bulb);
-  const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.08, 12, 1, true), glass); hole.position.set(0, 0.6, 0.15); hole.rotation.x = Math.PI / 2; g.add(hole);
-  const ember = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), new THREE.MeshStandardMaterial({ color: 0x2a1a12, emissive: 0xff5a10, emissiveIntensity: 1.4 })); ember.position.y = 0.56; ember.scale.y = 0.6; g.add(ember);
-  const shine = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.9, 0.012), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 })); shine.position.set(0.03, 0, 0.035); g.add(shine);
+  bulb.position.y = h + 0.1; bulb.renderOrder = 2; g.add(bulb);
+  const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.08, 12, 1, true), glass); hole.position.set(0, h + 0.1, 0.15); hole.rotation.x = Math.PI / 2; g.add(hole);
+  const ember = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), new THREE.MeshStandardMaterial({ color: 0x2a1a12, emissive: 0xff5a10, emissiveIntensity: 1.4 })); ember.position.y = h + 0.06; ember.scale.y = 0.6; g.add(ember);
+  const shine = new THREE.Mesh(new THREE.BoxGeometry(0.012, stemLen * 0.9, 0.012), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 })); shine.position.set(0.03, 0, 0.035); g.add(shine);
   g.scale.setScalar(scale); g.userData = { bulb, ember };
   return g;
 }
@@ -2330,7 +2340,10 @@ function addCarryPipe(c) {
   const holder = new THREE.Group();
   holder.position.set(0, LIFT + 0.5 * TORSO_SY, 0.5);   // the lips
   holder.rotation.x = Math.PI / 2 - 0.4;                 // stem points forward and a little up
-  const m = makePipeModel(0.5); m.rotation.y = Math.PI; m.position.y = 0.24; holder.add(m);
+  const m = makePipeModel(0.5, 0.6); m.rotation.y = Math.PI; m.position.y = 0.15; holder.add(m);
+  // the flash when you smoke it
+  const fl = new THREE.Mesh(new THREE.SphereGeometry(0.95, 20, 14), new THREE.MeshBasicMaterial({ color: 0xfff0a0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  fl.position.y = 0.95; fl.visible = false; c.root.add(fl); c.flash = fl;
   holder.userData = m.userData;
   holder.visible = false; c.sq.add(holder); c.carry = holder;
 }
@@ -2467,6 +2480,10 @@ function updatePipeFx(dt, t) {
   });
   players.forEach(p => {
     const c = p.ch; if (!c.carry) return;
+    if (c.flash) {
+      p.flashT = Math.max(0, (p.flashT || 0) - dt);
+      c.flash.visible = p.flashT > 0; if (p.flashT > 0) { const u = p.flashT / 0.4; c.flash.material.opacity = 0.55 * u; c.flash.scale.setScalar(1.4 - 0.5 * u); }
+    }
     const has = state === 'play' && pipeOf(p) >= 0 && p.alive && !(p.warpT > 0);
     c.carry.visible = has;
     if (!has) return;
@@ -2500,6 +2517,24 @@ function pipeWinner() {
   return best;
 }
 const fmtT = s => { s = Math.max(0, s || 0); const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ':' + String(r).padStart(2, '0'); };
+
+// ---- "smoke it": a big hit off the pipe for a 2-second burst of speed (10-second cooldown) ----
+const SMOKE_BOOST = 2, SMOKE_CD = 10, SMOKE_SPEED = 1.3;
+function smokeHit(p) {   // what everyone sees and hears
+  p.flashT = 0.4;
+  const c = p.ch; c.root.updateMatrixWorld(true);
+  if (c.carry) { c.carry.getWorldPosition(_sm); puffSmoke(_sm, 14, 0.7, 0.9, 0.7); }
+  if (p.isMe || !NET.room) { SFX.exhale(); tone(220, 0.35, 'sine', 0.06, 660); }
+  if (Math.random() < 0.5) say(p, drawLine(SMOKE_WORDS), 1.6, true);
+}
+const SMOKE_WORDS = [
+  "Hit it!", "Whoo!", "Now I'm FLYIN'!", "That's the good stuff!", "Catch me now!", "Zoom zoom!", "Turbo mode!", "Gas pedal!",
+  "Lungs of steel!", "Can't touch this!", "Feel the burn!", "One big hit!", "Smoke break!", "Too fast, too high!", "I can see sounds!",
+  "Beep beep!", "Speed demon!", "Outta here!", "Puff puff, GO!", "Engines on!", "Blazin'!", "Big cloud energy!", "Rocket fuel!",
+  "Bye-bye!", "Try and keep up!", "Wheee!", "Afterburners!", "Vroom!", "Cough... GO!", "I'm a cloud now!", "Cheech mode!",
+  "Hold my pipe!", "Light speed!", "Smoke 'em if you got 'em!", "Ghost ride!", "Ain't stopping now!", "Woo, that hit!", "Full send!",
+  "Leaving y'all in the smoke!", "Fast and fumed!",
+];
 /* ================= animation ================= */
 function animChar(p, dt, t) {
   const c = p.ch;
@@ -3636,7 +3671,7 @@ function renderOnline() {
 }
 
 function packBody(p) {
-  const f = (p.alive ? 1 : 0) | (p.grounded ? 2 : 0) | (p.diving ? 4 : 0) | (p.stunT > 0 ? 8 : 0) | (p.ducking ? 16 : 0) | (p.warpT > 0 ? 32 : 0);
+  const f = (p.alive ? 1 : 0) | (p.grounded ? 2 : 0) | (p.diving ? 4 : 0) | (p.stunT > 0 ? 8 : 0) | (p.boostT > 0 ? 16 : 0) | (p.warpT > 0 ? 32 : 0);
   return [p.i, r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r2(p.yaw), r2(p.vel.x), r2(p.vel.y), r2(p.vel.z), f, p.layer, p.grab ? p.grab.i : -1];
 }
 function applyBody(p, b) {
@@ -3646,7 +3681,8 @@ function applyBody(p, b) {
   else { p.net.x = tx; p.net.y = ty; p.net.z = tz; }
   p.targetYaw = num(b[4]); p.vel.set(num(b[5]), num(b[6]), num(b[7]));
   const f = num(b[8]) | 0;
-  p.grounded = !!(f & 2); p.diving = !!(f & 4); p.stunVis = !!(f & 8); p.ducking = !!(f & 16);
+  p.grounded = !!(f & 2); p.diving = !!(f & 4); p.stunVis = !!(f & 8); p.ducking = false;
+  { const bo = !!(f & 16); if (bo && !(p.boostT > 0) && state === 'play') smokeHit(p); p.boostT = bo ? 0.3 : 0; }
   p.stunT = p.stunVis ? Math.max(p.stunT || 0, 0.05) : 0; p.warpT = (f & 32) ? 0.3 : 0;
   p.layer = 0;
   const gs = num(b[10], -1) | 0;
@@ -3916,6 +3952,11 @@ function frame(now) {
       const tt = fmtT(Math.ceil(Math.max(0, remain)));
       const tm = $('#timer'); if (tm.textContent !== tt) { tm.textContent = tt; tm.classList.toggle('low', remain <= 10); if (remain <= 10 && remain > 0) SFX.tick(); }
       hudT -= dt; if (hudT <= 0) { hudT = 0.25; renderHud(); }
+      // the smoke-it button: lit up when you can use it, counting down when you can't
+      const me = players.find(p => p.isMe), sb = $('#smokeBar'), tb = $('#tDuck');
+      const has = me && pipeOf(me) >= 0, cd = me ? Math.ceil(me.smokeCd || 0) : 0, ready = has && cd <= 0;
+      sb.hidden = !has; if (has) { const txt = ready ? 'Smoke it! (C / Y)' : `Smoke it in ${cd}s`; if (sb.textContent !== txt) sb.textContent = txt; sb.classList.toggle('ready', ready); }
+      tb.classList.toggle('ready', ready); tb.classList.toggle('wait', !ready);
       if (!guest && remain <= 0) endRound(pipeWinner());
     } else if (state === 'over') {
       overT += dt; updateTracers(dt); updateImpacts(dt);
@@ -3924,6 +3965,7 @@ function frame(now) {
         music.hush = true;
       }
       if (DRIVE.on) updateDriveBy(overT - DB_START, dt);
+      $('#smokeBar').hidden = true;
       if (DRIVE.on && overT - DB_START > D_T.window) show('#dbCap', false);
       if (!overReady && overT > DB_START + D_T.card) { overReady = true; show('#result', true); if (winners.length) { SFX.win(); confetti(winners.map(w => w.def.css)); } }
       const back = Math.max(0, Math.ceil(DB_START + OVER_LEN - overT));

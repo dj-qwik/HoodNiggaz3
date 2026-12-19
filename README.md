@@ -50,6 +50,7 @@ Claude or Render account to play.
 | Dive | Shift | X |
 | Grab (slows someone down) | E | B |
 | Shoot (freezes for a second) | Q or click | RT |
+| Smoke it (holding a pipe: a 2-second burst of speed, every 10 seconds) | C | Y |
 | Aim / look | Mouse | Right stick, LT to zoom |
 
 ## Good to know
