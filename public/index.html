@@ -256,7 +256,7 @@ body.touchmode #big span{font-size:clamp(64px,22vw,150px);}
   box-shadow:0 5px 0 var(--ink);font-family:var(--display);font-size:clamp(17px,2.3vw,24px);line-height:1.1;color:var(--ink);text-align:center;
   text-wrap:balance;transform:rotate(var(--tilt));transform-origin:50% 100%;animation:yell .45s cubic-bezier(.2,1.8,.4,1) both, shake .09s linear .45s 6 alternate;}
 .bubble span::after{content:"";position:absolute;left:50%;bottom:-17px;width:22px;height:22px;background:#fff;border-right:4px solid var(--ink);border-bottom:4px solid var(--ink);
-  transform:translateX(-50%) rotate(45deg) skew(10deg,10deg);border-radius:0 0 6px 0;}
+  transform:translateX(-50%) rotate(45deg) skew(10deg,10deg);border-radius:0 0 6px 0;z-index:-1;}
 .bubble span::before{content:"";position:absolute;inset:4px;border-radius:16px;border:2px dashed var(--c);opacity:.35;pointer-events:none;}
 .bubble{transition:opacity .4s;}
 .bubble.small span{font-size:clamp(14px,1.8vw,18px);padding:7px 12px 8px;border-width:3px;max-width:min(200px,50vw);}
@@ -1127,21 +1127,34 @@ function sayHurt(q) {
   if (clock - (q.talkT || -99) < 2.4 || Math.random() > 0.6) return;  // not on every single hit
   q.talkT = clock; say(q, drawLine(HURT_WORDS), 1.9, true);
 }
-function placeBubble(el, p, wp, fade) {
-  const v = views[0], v3 = wp.clone();
-  v3.project(v.cam);
+// where a bubble's tail points on screen (or null when it's behind the camera)
+function bubbleAt(wp) {
+  const v = views[0], v3 = wp.clone(); v3.project(v.cam);
+  if (v3.z > 1) return null;
   const r = v.rect, x = r.x + (v3.x + 1) / 2 * r.w, y = r.y + (1 - v3.y) / 2 * r.h;
-  el.hidden = v3.z > 1;
-  el.style.transform = `translate(${Math.max(r.x + 90, Math.min(r.x + r.w - 90, x))}px, ${Math.max(r.y + 60, y)}px) translate(-50%, -100%)`;
-  el.classList.toggle('fade', fade);
+  return { x: Math.max(r.x + 90, Math.min(r.x + r.w - 90, x)), y: Math.max(r.y + 60, y) };
 }
 function updateBubbles() {
+  const live = [];
   for (let i = TALK.length - 1; i >= 0; i--) {
     const T = TALK[i], age = clock - T.t;
     if (age > T.dur || state === 'lobby') { T.el.remove(); TALK.splice(i, 1); continue; }
-    const p = T.p, wp = new THREE.Vector3(p.pos.x, p.pos.y + 2.5, p.pos.z);
-    placeBubble(T.el, p, wp, age > T.dur - 0.35);
+    const p = T.p, at = bubbleAt(new THREE.Vector3(p.pos.x, p.pos.y + 2.5, p.pos.z));
+    T.el.hidden = !at; T.el.classList.toggle('fade', age > T.dur - 0.35);
+    if (at) live.push({ T, x: at.x, y: at.y, w: T.el.offsetWidth || 160, h: (T.el.offsetHeight || 50) + 16 });
   }
+  // bubbles that would overlap stack upward instead, lowest first, so no tail or edge covers another's words
+  live.sort((a, b) => b.y - a.y);
+  const placed = [];
+  live.forEach(B => {
+    for (let pass = 0; pass < 8; pass++) {
+      const hit = placed.find(o => Math.abs(o.x - B.x) < (o.w + B.w) / 2 + 4 && B.y > o.y - o.h - 4 && B.y - B.h < o.y + 4);
+      if (!hit) break;
+      B.y = hit.y - hit.h - 4;
+    }
+    placed.push(B);
+    B.T.el.style.transform = `translate(${B.x}px, ${B.y}px) translate(-50%, -100%)`;
+  });
 }
 function resetChar(c) {
   if (c.gun) { c.gun.visible = true; c.handGun.visible = false; } if (c.stars) c.stars.visible = false; if (c.props) hideProps(c);
@@ -2663,15 +2676,20 @@ function makeCar() {
   flash.position.z = -0.55; flash.visible = false; gun.add(flash);
   gun.position.set(-1.05, 1.2, -0.4); gun.visible = false; body.add(gun);
   // the arm that comes out after: forearm resting on the sill (running back into the car), gold watch,
-  // hand straight up, everything folded but the middle finger
+  // and a hand with its back to the people on the sidewalk: index, ring and pinky curled down into a
+  // fist (just their knuckles showing along the top), the middle finger straight up, and the thumb
+  // tucked across the palm side where they can't see it
   const fing = new THREE.Group();
-  const arm2 = new THREE.Mesh(capsuleGeo(0.075, 0.5, 16), handM); arm2.rotation.x = Math.PI / 2; arm2.position.set(0, 0, 0.34); fing.add(arm2);
-  const watch = new THREE.Mesh(new THREE.TorusGeometry(0.084, 0.026, 8, 20), gold); watch.position.set(0, 0, 0.12); fing.add(watch);
-  const palm = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), handM); palm.scale.set(1.05, 1.15, 0.72); palm.position.set(0, 0.09, 0); fing.add(palm);
-  const mid = new THREE.Mesh(capsuleGeo(0.034, 0.2, 10), handM); mid.position.set(0, 0.3, 0); fing.add(mid);
-  [-0.062, -0.022, 0.026, 0.062].forEach((x, k) => { if (k === 2) return; const kn = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), handM); kn.position.set(x, 0.19, -0.035); fing.add(kn); });
-  const kn2 = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), handM); kn2.position.set(0.024, 0.19, -0.035); fing.add(kn2);
-  const thumb = new THREE.Mesh(capsuleGeo(0.03, 0.07, 8), handM); thumb.position.set(-0.1, 0.1, -0.02); thumb.rotation.z = 0.7; fing.add(thumb);
+  const arm2 = new THREE.Mesh(capsuleGeo(0.072, 0.5, 16), handM); arm2.rotation.x = Math.PI / 2; arm2.position.set(0.01, 0, 0.34); fing.add(arm2);
+  const watch = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.026, 8, 20), gold); watch.position.set(0.01, 0, 0.12); fing.add(watch);
+  const back = new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 14), handM); back.scale.set(1.14, 1.0, 0.82); back.position.set(0.02, 0.085, 0.03); fing.add(back);
+  // the curled fingers: a knuckle on top and the bent finger folded down the palm side
+  [[-0.058, 0.036], [0.052, 0.034], [0.096, 0.028]].forEach(([x, r]) => {
+    const kn = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), handM); kn.position.set(x, 0.16, 0.012); fing.add(kn);
+    const curl = new THREE.Mesh(capsuleGeo(r * 0.85, 0.04, 10), handM); curl.position.set(x, 0.135, 0.04); curl.rotation.x = 0.6; fing.add(curl);
+  });
+  const mid = new THREE.Mesh(capsuleGeo(0.036, 0.2, 12), handM); mid.position.set(-0.003, 0.28, 0.0); fing.add(mid);
+  const thumb = new THREE.Mesh(capsuleGeo(0.03, 0.08, 10), handM); thumb.rotation.z = Math.PI / 2 - 0.25; thumb.position.set(0.0, 0.085, 0.07); fing.add(thumb);
   fing.scale.setScalar(1.75);
   fing.position.set(-1.05, 1.15, -0.4); fing.visible = false; body.add(fing);
   car.visible = false; scene.add(car);
