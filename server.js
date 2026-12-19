@@ -24,6 +24,8 @@ const server = http.createServer((req, res) => {
   }
   const song = url.match(/^\/music\/([A-Za-z0-9_-]+\.mp3)$/);
   if (song) { sendSong(req, res, path.join(__dirname, 'public', 'music', song[1])); return; }
+  const fx = url.match(/^\/sfx\/([A-Za-z0-9_-]+\.mp3)$/);
+  if (fx) { sendSong(req, res, path.join(__dirname, 'public', 'sfx', fx[1])); return; }
   res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found');
 });
 

@@ -1348,8 +1348,8 @@ let AC = null, master = null;
 /* ================= soundtrack ================= */
 // The menu theme loops in the menus; match tracks rotate through matches, a new one each round.
 // Songs crossfade, and the mute choice is remembered.
-const THEME = null;   // Dave's menu theme goes here once it's uploaded
-const OUTRO = null;   // and the song that kicks in when the finger comes out the window
+const THEME = { name: 'Hood Niggaz 3', file: 'Hn_menu_song.mp3' };
+const OUTRO = { name: 'Hood Niggaz 3 victory', file: 'Hn3_victory_dance.mp3' };   // kicks in when the finger comes out the window
 const TRACKS = [].map(([name, f]) => ({ name, file: f + '.mp3' }));
 const MUSIC_VOL = 0.55;
 const music = { els: [new Audio(), new Audio()], cur: 0, track: null, unlocked: false, muted: false, queue: [], announce: false, hush: false };
@@ -1366,7 +1366,7 @@ function startTrack(t, loop) {
 }
 function nextMatchTrack() {
   music.hush = false;
-  if (!TRACKS.length) { music.hush = true; return; }
+  if (!TRACKS.length) { startTrack(THEME, true); return; }   // no match tracks yet: the theme keeps going
   if (!music.queue.length) {
     music.queue = TRACKS.slice();
     for (let i = music.queue.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [music.queue[i], music.queue[j]] = [music.queue[j], music.queue[i]]; }
@@ -2768,6 +2768,7 @@ function updateDriveBy(t, dt) {
   // ---- the window, the gun, the spray ----
   const win = C.windows.rear;
   if (t >= T.window && t - dt < T.window) SFX.whirr();
+  if (t >= T.window + 0.5 && t - dt < T.window + 0.5) playSample('panic');
   win.position.y = 1.26 - Math.max(0, Math.min(1, (t - T.window) / 0.7)) * 0.46;
   const gunU = t < T.gunOut ? 0 : t < T.gunOut + 0.35 ? (t - T.gunOut) / 0.35 : t < T.fireEnd ? 1 : t < T.gunIn ? 1 - (t - T.fireEnd) / (T.gunIn - T.fireEnd) : 0;
   C.gun.visible = gunU > 0;
@@ -2906,6 +2907,36 @@ function driveByCam(v, t, dt) {
   v.cam.lookAt(v.target);
   v.sunAt = v.target; v.pivot = null;
 }
+// ---- recorded sound effects (made with ElevenLabs) ----
+// Each one lives at sfx/<name>.mp3. Any file that's there replaces the synth sound of the same job;
+// any that's missing just leaves the synth version playing, so the game never goes quiet.
+const SAMPLE_OF = { gun: 'shot', hit: 'splat', jump: 'jump', dive: 'dive', grab: 'grab', tick: 'tick', go: 'go', steal: 'steal', stealBig: 'steal',
+  pickup: 'pickup', boing: 'boing', warp: 'warp', slam: 'slam', rev: 'engine', whirr: 'window', screech: 'screech', uzi: 'uzi', tink: 'casings' };
+const SAMPLE_GAIN = { shot: 0.55, splat: 0.8, jump: 0.45, dive: 0.5, grab: 0.6, tick: 0.6, go: 0.7, steal: 0.8, pickup: 0.8, boing: 0.7, warp: 0.7,
+  slam: 0.9, engine: 0.9, window: 0.9, screech: 1, uzi: 1, casings: 0.7, panic: 0.8 };
+// sounds that are one long recording standing in for many quick synth calls: don't restart them every time
+const SAMPLE_HOLD = { uzi: 2.9, casings: 1.4, splat: 0.09, shot: 0.05 };
+const SAMPLES = {}, sampleAt = {};
+let samplesAsked = false;
+function loadSamples() {
+  if (samplesAsked || !AC) return; samplesAsked = true;
+  [...new Set(Object.values(SAMPLE_OF).concat(['panic']))].forEach(n => {
+    fetch('sfx/' + n + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => new Promise((ok, no) => AC.decodeAudioData(b, ok, no)))
+      .then(buf => { SAMPLES[n] = buf; }).catch(() => {});
+  });
+}
+function playSample(n, gain = 1) {
+  const buf = SAMPLES[n]; if (!buf || !AC || AC.state !== 'running') return !!buf;
+  const now = AC.currentTime; if (SAMPLE_HOLD[n] && now - (sampleAt[n] || -9) < SAMPLE_HOLD[n]) return true;
+  sampleAt[n] = now;
+  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = buf; g.gain.value = (SAMPLE_GAIN[n] || 0.7) * gain;
+  if (n === 'jump' || n === 'shot' || n === 'splat' || n === 'steal') s.playbackRate.value = 0.92 + Math.random() * 0.16;   // a little variety
+  s.connect(g); g.connect(master); s.start(); return true;
+}
+Object.keys(SAMPLE_OF).forEach(k => {
+  const synth = SFX[k] || (() => {}), n = SAMPLE_OF[k];
+  SFX[k] = (...a) => { loadSamples(); if (!playSample(n, k === 'gun' && a[0] ? 0.35 : 1)) synth(...a); };
+});
 /* ================= camera ================= */
 const isHuman = p => p.kind !== 'cpu' && p.kind !== 'cpu-remote';
 // Who a knocked-out player's camera watches: a human still standing if there is one, otherwise the
