@@ -1417,7 +1417,8 @@ function startTrack(t, loop) {
   music.track = t; music.hush = false;
   if (t === THEME && themeLoop.buf) { startThemeLoop(THEME.loopStart); return; }
   const next = music.els[1 - music.cur];
-  next.src = 'music/' + t.file; next.loop = loop; next.currentTime = 0; next.volume = 0;
+  if (!String(next.src || '').endsWith('music/' + t.file)) next.src = 'music/' + t.file;   // already loaded (the ending song is primed early): don't load it again
+  next.loop = loop; try { next.currentTime = 0; } catch (e) {} next.volume = 0;
   music.cur = 1 - music.cur;
   if (music.unlocked) next.play().catch(() => {});
   if (music.announce && !music.muted && music.unlocked) toast('♪ ' + t.name);
@@ -1458,7 +1459,7 @@ function initAudio() {
   unlockMusic();
   if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
   try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.5; master.connect(AC.destination); } catch (e) { AC = null; }
-  loadThemeLoop();
+  loadThemeLoop(); loadSamples();   // every recorded sound loads up front, not on first use
 }
 function tone(f, d, type = 'sine', v = 0.08, f2) {
   if (!AC || AC.state !== 'running') return;
@@ -2298,13 +2299,13 @@ function dance(p, t) {
 /* ================= pipe tag ================= */
 // Five pipes. Nobody starts with one: they sit glowing at five spots round the arena, and whoever
 // touches one first takes it. After that, touching someone who has a pipe (when you don't) steals it.
-// A fresh holder gets about half a second where nobody can steal it or shoot them, and anyone carrying
+// A fresh holder gets 2 seconds where nobody can steal it or shoot them, and anyone carrying
 // a pipe runs 5% faster than everyone else, so thieves have to work for it. Whoever just lost a pipe
-// can't steal that same one straight back for 1.5 seconds. Every second
+// can't steal that same one straight back for 2.5 seconds. Every second
 // you hold a pipe counts; most seconds when the clock runs out wins. Pipe holders trail smoke so
 // everyone can see who has one.
-const NO_BACK = 1.5;
-const GRACE = 0.6, TOUCH_R = 1.15, PICK_R = 1.25, HOLDER_SPEED = 1.05;
+const NO_BACK = 2.5;
+const GRACE = 2.0, TOUCH_R = 1.15, PICK_R = 1.25, HOLDER_SPEED = 1.05;
 const PIPES = [];   // { holder: player index or -1, pos (where it sits when nobody has it), grace, ... }
 const PYREX = () => new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.03, transparent: true, opacity: 0.55, clearcoat: 1, depthWrite: false });
 // a glass pipe: a long clear stem with a streak of residue, a round bulb with a little hole on top,
@@ -2817,6 +2818,9 @@ function beatTick(dt) {
 const D_T = { walk: 0.5, out: 2.6, arrive: 2.9, stop: 5.4, window: 6.0, gunOut: 6.8, fire: 7.2, fireEnd: 10.6, gunIn: 10.9, finger: 11.3, fingerIn: 14.2, peel: 14.6, gone: 17.2, card: 16.6 };
 const OVER_LEN = 30;   // seconds from the end of the round to the lobby (the song keeps going under the results)
 function startDriveBy(w) {
+  // get the ending song loading now, so it starts the instant the finger comes out
+  if (OUTRO) { const el = music.els[1 - music.cur]; if (!String(el.src || '').endsWith('music/' + OUTRO.file)) { el.src = 'music/' + OUTRO.file; el.preload = 'auto'; try { el.load(); } catch (e) {} } }
+  loadSamples();
   const D = DRIVE; D.on = true; D.winner = w; D.losers = players.filter(p => p !== w).sort((a, b) => a.i - b.i);
   D.shots = 0; D.nextShot = 0; D.sweep = 0; D.carX = -48; D.vx = 0; D.smokeT = 0; D.finger = false; D.thump = 0; D.peelSmoke = 0;
   D.rnd = mulberry(NET.rid * 7919 + 17);
@@ -2902,7 +2906,7 @@ function updateDriveBy(t, dt) {
       D.nextShot += 1 / 17;
       C.flash.visible = true; C.flash.scale.setScalar(0.7 + R() * 0.6);
       C.gun.recoil = 1;
-      SFX.uzi();
+      if (!SAMPLES.uzi) SFX.uzi();   // no recording loaded: the synth crack on every round
       C.car.updateMatrixWorld(true); C.flash.getWorldPosition(_dm);
       // who this round is for: whoever's nearest the muzzle's sweep, mostly hitting
       // whoever is still standing nearest where the barrel is swinging (the dead get a few extra too)
@@ -2944,9 +2948,11 @@ function updateDriveBy(t, dt) {
   }
   if (t >= T.finger && t - dt < T.finger) {
     D.finger = true;
-    if (OUTRO) { BEAT.on = false; music.announce = false; music.track = null; startTrack(OUTRO, false); } else { BEAT.loud = 1; }
+    if (OUTRO) { BEAT.on = false; music.announce = false; music.track = null; startTrack(OUTRO, false); const el = music.els[music.cur]; if (!music.muted) el.volume = MUSIC_VOL; } else { BEAT.loud = 1; }
   }
   // ---- the burnout ----
+  if (t >= T.fire && t - dt < T.fire && SAMPLES.uzi) D.uziSrc = playSample('uzi', 1, (T.fireEnd - T.fire), true);
+  if (t >= T.fireEnd && D.uziSrc) { try { D.uziSrc.stop(AC.currentTime + 0.05); } catch (e) {} D.uziSrc = null; }
   if (t >= T.peel && t - dt < T.peel) SFX.screech();
   if (t > T.peel && t < T.gone && dt > 0) {
     D.peelSmoke -= dt;
@@ -3041,13 +3047,14 @@ function loadSamples() {
       .then(buf => { SAMPLES[n] = buf; }).catch(() => {});
   });
 }
-function playSample(n, gain = 1) {
-  const buf = SAMPLES[n]; if (!buf || !AC || AC.state !== 'running') return !!buf;
-  const now = AC.currentTime; if (SAMPLE_HOLD[n] && now - (sampleAt[n] || -9) < SAMPLE_HOLD[n]) return true;
+function playSample(n, gain = 1, fitTo = 0, giveSource = false) {
+  const buf = SAMPLES[n]; if (!buf || !AC || AC.state !== 'running') return giveSource ? null : !!buf;
+  const now = AC.currentTime; if (!giveSource && SAMPLE_HOLD[n] && now - (sampleAt[n] || -9) < SAMPLE_HOLD[n]) return true;
   sampleAt[n] = now;
   const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = buf; g.gain.value = (SAMPLE_GAIN[n] || 0.7) * gain;
-  if (n === 'jump' || n === 'shot' || n === 'splat' || n === 'steal') s.playbackRate.value = 0.92 + Math.random() * 0.16;   // a little variety
-  s.connect(g); g.connect(master); s.start(); return true;
+  if (fitTo > 0) s.playbackRate.value = Math.max(0.7, Math.min(1.3, buf.duration / fitTo));   // stretch to fit a set length
+  else if (n === 'jump' || n === 'shot' || n === 'splat' || n === 'steal') s.playbackRate.value = 0.92 + Math.random() * 0.16;   // a little variety
+  s.connect(g); g.connect(master); s.start(); return giveSource ? s : true;
 }
 Object.keys(SAMPLE_OF).forEach(k => {
   const synth = SFX[k] || (() => {}), n = SAMPLE_OF[k];
