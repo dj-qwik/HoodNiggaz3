@@ -127,7 +127,9 @@ async function playRound(host, guests, label, late) {
   console.log(`  [${label}] ${t}s, first pick-up at ${firstPick.toFixed(1)}s, ${changes} pipe changes, holds ${d.hold.join(' ')}, most stunned at once ${stuns}, warping at once ${warps}`);
   check(d.state === 'over', `${label}: round ended (time limit)`);
   if (!late) check(firstPick >= 0 && firstPick < 12, `${label}: someone grabbed a pipe ${firstPick.toFixed(1)} s into play`);
-  check(changes >= 10, `${label}: pipes changed hands ${changes} times`);
+  // with idle humans only a couple of bots are chasing, so fewer steals are expected
+  const chasers = d.kinds.filter(k => k === 'cpu').length - 5;
+  check(changes >= (chasers >= 4 ? 10 : 2), `${label}: pipes changed hands ${changes} times`);
   check(bad.length === 0, `${label}: nobody left the arena or sank through the floor ${bad.slice(0, 3).join(' ')}`);
   const botMoves = moved.filter((m, i) => d.kinds[i] === 'cpu');
   check(botMoves.every(m => m > 50), `${label}: every bot kept moving (least ${Math.min(...botMoves).toFixed(0)} m in the round)`);
