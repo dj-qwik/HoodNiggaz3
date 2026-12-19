@@ -2324,11 +2324,15 @@ function makePipeModel(scale) {
     PIPES.push({ k, holder: -1, pos: new THREE.Vector3(), grace: 0, root, model, beam, ring, disc, smokeT: 0 });
   }
 }
-// the pipe each character carries on their back when they have one
+// the pipe each character smokes while they have one: mouthpiece between the lips, stem tilted up and
+// out in front, bulb at the far end with its hole on top. Purely for show: it touches nothing.
 function addCarryPipe(c) {
-  const m = makePipeModel(1.0);
-  m.position.set(0.22, LIFT + 0.55, -0.52); m.rotation.set(-0.25, 0, -0.55);
-  m.visible = false; c.sq.add(m); c.carry = m;
+  const holder = new THREE.Group();
+  holder.position.set(0, LIFT + 0.5 * TORSO_SY, 0.5);   // the lips
+  holder.rotation.x = Math.PI / 2 - 0.4;                 // stem points forward and a little up
+  const m = makePipeModel(0.5); m.rotation.y = Math.PI; m.position.y = 0.24; holder.add(m);
+  holder.userData = m.userData;
+  holder.visible = false; c.sq.add(holder); c.carry = holder;
 }
 CHARS.forEach(addCarryPipe);
 const holderOf = k => (PIPES[k] && PIPES[k].holder >= 0 ? players[PIPES[k].holder] : null);
@@ -2466,13 +2470,22 @@ function updatePipeFx(dt, t) {
     const has = state === 'play' && pipeOf(p) >= 0 && p.alive && !(p.warpT > 0);
     c.carry.visible = has;
     if (!has) return;
-    c.carry.userData.ember.material.emissiveIntensity = 1.3 + Math.sin(t * 9 + p.i) * 0.35;
-    // a thick trail of smoke off the bulb, so everyone can see who's holding
+    // puffing away: a long draw (the ember glows hot), then a big exhale out of
+    // the mouth, over and over, while a steady wisp curls off the bulb, so everyone can see who's smoking
+    const cyc = ((t + p.i * 0.37) % 1.4) / 1.4, draw = cyc < 0.55;
+    c.carry.userData.ember.material.emissiveIntensity = draw ? 1.4 + cyc * 2.2 : 1.0;
+    c.carry.userData.bulb.material.emissiveIntensity = draw ? 0.25 + cyc * 0.8 : 0.2;
     p.smokeT = (p.smokeT || 0) - dt;
     if (p.smokeT <= 0 && dt > 0) {
-      p.smokeT = 0.045;
+      p.smokeT = 0.07;
       c.root.updateMatrixWorld(true); c.carry.userData.bulb.getWorldPosition(_sm);
-      puffSmoke(_sm, 1, 0.45, 0.55, 0.42);
+      puffSmoke(_sm, 1, 0.25, 0.55, 0.32);
+    }
+    const exhale = !draw && cyc < 0.85;
+    if (exhale && dt > 0 && (p.blowT = (p.blowT || 0) - dt) <= 0) {
+      p.blowT = 0.04;
+      c.root.updateMatrixWorld(true); c.carry.getWorldPosition(_sm); _sm.y -= 0.02;
+      puffSmoke(_sm, 2, 0.3, 0.45, 0.48);
     }
   });
 }
@@ -3949,6 +3962,7 @@ function frame(now) {
   if (((t * 60) | 0) % 2 === 0 && !DRIVE.on) updateCrowd(t);
   updateSmoke(gdt);
   updateCameras(dt);
+  if (window.__camLook) { const L = window.__camLook(); if (L) { mainView.cam.position.set(L[0], L[1], L[2]); mainView.cam.lookAt(L[3], L[4], L[5]); } }   // automated checks only
   updateTags();
   updateBubbles();
   updateCrosses();
