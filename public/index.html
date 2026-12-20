@@ -608,17 +608,22 @@ DIAG.forEach(a => {
   LAYOUT.bridges.push(addSolid({ k: 'box', cx: Math.cos(a) * bd, cz: Math.sin(a) * bd, a: a + Math.PI / 2, hx: BR_W, hz: bl, y0: HI - BR_T, y1: HI, kind: 'bridge' }));
 });
 // candy pillars in a ring, and a few nearer the middle, to run round and break line of sight
-for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; LAYOUT.pillars.push(addSolid({ k: 'cyl', cx: Math.cos(a) * 19.5, cz: Math.sin(a) * 19.5, r: 0.55, y1: 3.2, kind: 'pillar' })); }
-for (let k = 0; k < 8; k++) { const a = (k + 0.5) / 8 * Math.PI * 2; LAYOUT.pillars.push(addSolid({ k: 'cyl', cx: Math.cos(a) * 10.6, cz: Math.sin(a) * 10.6, r: 0.5, y1: 1.65, kind: 'pillar' })); }
+// (solid all the way to the top of the round cap, so nobody lands inside it)
+for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; LAYOUT.pillars.push(addSolid({ k: 'cyl', cx: Math.cos(a) * 19.5, cz: Math.sin(a) * 19.5, r: 0.55, y1: 3.2 + 0.55, body: 3.2, kind: 'pillar' })); }
+for (let k = 0; k < 8; k++) { const a = (k + 0.5) / 8 * Math.PI * 2; LAYOUT.pillars.push(addSolid({ k: 'cyl', cx: Math.cos(a) * 10.6, cz: Math.sin(a) * 10.6, r: 0.5, y1: 1.65 + 0.5, body: 1.65, kind: 'pillar' })); }
 // low padded walls near the fence: hop them, or go round
-AX.forEach(a => LAYOUT.walls.push(addSolid({ k: 'box', cx: Math.cos(a) * 22.2, cz: Math.sin(a) * 22.2, a: a + Math.PI / 2, hx: 2.2, hz: 0.35, y1: 0.95, kind: 'wall' })));
+AX.forEach(a => {
+  const W = addSolid({ k: 'box', cx: Math.cos(a) * 22.2, cz: Math.sin(a) * 22.2, a: a + Math.PI / 2, hx: 2.2, hz: 0.35, y1: 0.95, kind: 'wall' }); LAYOUT.walls.push(W);
+  [-1, 1].forEach(sd => { const [x, z] = toWorld(W, sd * W.hx, 0); addSolid({ k: 'cyl', cx: x, cz: z, r: W.hz, y1: W.y1, kind: 'wallEnd' }); });   // the round ends
+});
 // bounce pads: step on one and it throws you high in the air
-DIAG.forEach(a => LAYOUT.pads.push({ x: Math.cos(a) * 18.8, z: Math.sin(a) * 18.8, r: 1.05 }));
+DIAG.forEach(a => { const P = { x: Math.cos(a) * 18.8, z: Math.sin(a) * 18.8, r: 1.05 }; LAYOUT.pads.push(P); addSolid({ k: 'cyl', cx: P.x, cz: P.z, r: P.r + 0.2, y1: 0.16, kind: 'pad' }); });
 const PAD_V = 17;
 // warp pipes: walk into a glowing ring and you shoot through a pipe over the arena to its twin
 [[Math.PI / 6, Math.PI / 6 + Math.PI, 0x2f7bff, 13], [Math.PI / 6 + Math.PI / 2, Math.PI / 6 + Math.PI * 1.5, 0xffb31f, 15.5]].forEach(([a, b, col, top], k) => {
   const A = { x: Math.cos(a) * 22.4, z: Math.sin(a) * 22.4 }, B = { x: Math.cos(b) * 22.4, z: Math.sin(b) * 22.4 };
   LAYOUT.warps.push({ ...A, r: 1.0, to: k * 2 + 1, col, top, k }, { ...B, r: 1.0, to: k * 2, col, top, k });
+  [A, B].forEach(W => addSolid({ k: 'cyl', cx: W.x, cz: W.z, r: 1.15, y0: 2.1, y1: 3.4, kind: 'warpPipe' }));
 });
 const WARP_T = 0.75;
 
@@ -701,8 +706,17 @@ const floorPanel = (x, z) => {
 {
   const g = faceShade(new THREE.CylinderGeometry(PLAZA_R, PLAZA_R + 0.15, HI, 72, 1));
   const m = new THREE.Mesh(g, candyMat(0x58c6ff, { vertexColors: true })); m.position.y = HI / 2; m.castShadow = m.receiveShadow = true; scene.add(m);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(PLAZA_R - 0.05, 0.16, 12, 96), candyMat(0xffc83a, { clearcoat: 1 }));
-  rim.rotation.x = Math.PI / 2; rim.position.y = HI + 0.02; scene.add(rim);
+  // the yellow rim, broken where the ramps and bridges come in so nobody trips through it
+  const rimM = candyMat(0xffc83a, { clearcoat: 1 }), gaps = [];
+  AX.forEach(a => gaps.push([a, Math.asin(1.6 / PLAZA_R) + 0.1]));
+  DIAG.forEach(a => gaps.push([a, Math.asin(BR_W / PLAZA_R) + 0.1]));
+  gaps.sort((p, q) => p[0] - q[0]);
+  gaps.forEach((G, i) => {
+    const N = gaps[(i + 1) % gaps.length], a0 = G[0] + G[1], a1 = N[0] - N[1] + (i === gaps.length - 1 ? Math.PI * 2 : 0);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(PLAZA_R - 0.05, 0.16, 12, 24, a1 - a0), rimM);
+    rim.rotation.x = Math.PI / 2; rim.rotation.z = a0; rim.position.y = HI + 0.02; scene.add(rim);
+    [a0, a1].forEach(e => { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), rimM); cap.position.set(Math.cos(e) * (PLAZA_R - 0.05), HI + 0.02, Math.sin(e) * (PLAZA_R - 0.05)); scene.add(cap); });
+  });
   const inner = new THREE.Mesh(new THREE.RingGeometry(1.4, 2.0, 64), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   inner.rotation.x = -Math.PI / 2; inner.position.y = HI + 0.004; scene.add(inner);
 }
@@ -710,7 +724,7 @@ const floorPanel = (x, z) => {
 // z up the slope) and turned into place, so the mesh always matches what you walk on.
 function rampMesh(S, col) {
   const g = new THREE.BoxGeometry(S.hx * 2, 1, S.hz * 2, 1, 1, 12), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const top = p.getY(i) > 0; p.setY(i, top ? topOf(S, p.getZ(i)) + 0.002 : 0); }
+  for (let i = 0; i < p.count; i++) { const top = p.getY(i) > 0; p.setY(i, top ? Math.min(topOf(S, p.getZ(i)) + 0.002, HI - 0.004) : 0); }   // tucked just under where it meets a deck
   const geo = faceShade(g, 1, 0.74, 0.5), q = geo.attributes.position, c = geo.attributes.color;
   for (let i = 0; i < q.count; i++) { const st = Math.floor((q.getZ(i) + 40) * 1.25) % 2 ? 1 : 0.9; c.setXYZ(i, c.getX(i) * st, c.getY(i) * st, c.getZ(i) * st); }
   const m = new THREE.Mesh(geo, candyMat(col, { vertexColors: true })); m.castShadow = m.receiveShadow = true;
@@ -720,31 +734,31 @@ function rampMesh(S, col) {
 LAYOUT.ramps.forEach((S, i) => rampMesh(S, i < 4 ? 0xb36cf2 : 0xd57af0));
 // towers: chunky rounded blocks, pink sides and a pastel top, with a yellow trim
 LAYOUT.towers.forEach((S, i) => {
-  const sh = new THREE.Shape(), w = S.hx, h = S.hz, rr = 0.5;
+  const sh = new THREE.Shape(), w = S.hx - 0.12, h = S.hz - 0.12, rr = 0.45;   // inset by the bevel so the outside matches the solid
   sh.moveTo(-w + rr, -h); sh.lineTo(w - rr, -h); sh.quadraticCurveTo(w, -h, w, -h + rr); sh.lineTo(w, h - rr); sh.quadraticCurveTo(w, h, w - rr, h);
   sh.lineTo(-w + rr, h); sh.quadraticCurveTo(-w, h, -w, h - rr); sh.lineTo(-w, -h + rr); sh.quadraticCurveTo(-w, -h, -w + rr, -h);
   const g = new THREE.ExtrudeGeometry(sh, { depth: HI - 0.12, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.12, bevelSegments: 3, curveSegments: 6 });
   g.rotateX(-Math.PI / 2); g.translate(0, 0, 0);
   const m = new THREE.Mesh(faceShade(g, 1, 0.8, 0.5), candyMat([0xff7ac0, 0xff9a52, 0x7fd6ff, 0xa98bff][i], { vertexColors: true }));
   m.position.set(S.cx, 0, S.cz); m.rotation.y = -S.a; m.castShadow = m.receiveShadow = true; scene.add(m);
-  const top = new THREE.Mesh(new THREE.PlaneGeometry(w * 2 - 0.6, h * 2 - 0.6), new THREE.MeshStandardMaterial({ color: 0xfff3c4, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(w * 2 - 0.4, h * 2 - 0.4), new THREE.MeshStandardMaterial({ color: 0xfff3c4, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   top.rotation.x = -Math.PI / 2; top.rotation.z = -S.a; top.position.set(S.cx, HI + 0.006, S.cz); top.receiveShadow = true; scene.add(top);
 });
 // bridges: purple decks with yellow edges, on nothing (just like the show)
 LAYOUT.bridges.forEach(S => {
   const g = faceShade(new THREE.BoxGeometry(S.hx * 2, BR_T, S.hz * 2, 1, 1, 1));
-  const m = new THREE.Mesh(g, candyMat(0xa66cf2, { vertexColors: true })); m.position.set(S.cx, HI - BR_T / 2, S.cz); m.rotation.y = -S.a; m.castShadow = m.receiveShadow = true; scene.add(m);
+  const m = new THREE.Mesh(g, candyMat(0xa66cf2, { vertexColors: true })); m.position.set(S.cx, HI - BR_T / 2 - 0.005, S.cz); m.rotation.y = -S.a; m.castShadow = m.receiveShadow = true; scene.add(m);   // a hair low: no flicker where it overlaps the plaza and tower tops
   [-1, 1].forEach(sd => {
-    const e = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, S.hz * 2), candyMat(0xffc83a)); const [x, z] = toWorld(S, sd * (S.hx - 0.08), 0);
+    const e = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, S.hz * 2 - 0.75), candyMat(0xffc83a)); const [x, z] = toWorld(S, sd * (S.hx - 0.08), 0.05);   // stops short of the plaza rim and the tower
     e.position.set(x, HI + 0.09, z); e.rotation.y = -S.a; scene.add(e);
   });
 });
 // pillars: glossy yellow posts with a white ring at the foot and a round cap
 LAYOUT.pillars.forEach(S => {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(S.r, S.r, S.y1, 28), candyMat(0xffc42e, { clearcoat: 0.9 }));
-  m.position.set(S.cx, S.y1 / 2, S.cz); m.castShadow = m.receiveShadow = true; scene.add(m);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(S.r, S.r, S.body, 28), candyMat(0xffc42e, { clearcoat: 0.9 }));
+  m.position.set(S.cx, S.body / 2, S.cz); m.castShadow = m.receiveShadow = true; scene.add(m);
   const cap = new THREE.Mesh(new THREE.SphereGeometry(S.r, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), candyMat(0xffd85e, { clearcoat: 1 }));
-  cap.position.set(S.cx, S.y1, S.cz); cap.castShadow = true; scene.add(cap);
+  cap.position.set(S.cx, S.body, S.cz); cap.castShadow = true; scene.add(cap);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(S.r + 0.12, 0.07, 8, 32), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }));
   ring.rotation.x = Math.PI / 2; ring.position.set(S.cx, 0.06, S.cz); scene.add(ring);
 });
@@ -825,7 +839,7 @@ function buildNav() {
   const G = 2.0, nodes = NAV.nodes;
   for (let x = -ARENA_R; x <= ARENA_R; x += G) for (let z = -ARENA_R; z <= ARENA_R; z += G) {
     for (const f of floorsAt(x, z)) {
-      if (!clearAt(x, f, z, 0.3)) continue;
+      if (f > HI + 0.5 || !clearAt(x, f, z, 0.3)) continue;   // nothing to stand on above the decks (pillar caps, pipe bottoms)
       // the top of a ramp is counted once, at the height it has there
       if (nodes.some(n => n.x === x && n.z === z && Math.abs(n.y - f) < 0.3)) continue;
       nodes.push({ x, y: f, z, i: nodes.length });
